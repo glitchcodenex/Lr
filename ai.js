@@ -92,8 +92,15 @@ window.LR_AI = (function () {
 
       if (!response.ok) {
         const errText = await response.text().catch(() => "");
+        let errMessage = "";
+        try {
+          const errJson = JSON.parse(errText);
+          errMessage = errJson.error || errJson.detail || "";
+        } catch (_) {
+          errMessage = errText;
+        }
         throw new Error(
-          `Backend responded with HTTP ${response.status}${errText ? `: ${errText}` : ""}`
+          `Backend responded with HTTP ${response.status}${errMessage ? `: ${errMessage}` : ""}`
         );
       }
 
@@ -106,11 +113,17 @@ window.LR_AI = (function () {
         return data.answer.trim();
       }
 
-      if (!data || !Array.isArray(data.answers) || data.answers.length !== 4) {
+      if (!data || !Array.isArray(data.answers) || data.answers.length !== 4 ||
+          data.answers.some((answer) => typeof answer !== "string" || !answer.trim())) {
         throw new Error("Backend must return an array of exactly 4 reflection answers.");
       }
 
       return data.answers.map((a) => String(a || "").trim());
+    } catch (error) {
+      if (error && error.name === "AbortError") {
+        throw new Error("The AI request timed out. Please try again.");
+      }
+      throw error;
     } finally {
       clearTimeout(timeoutId);
     }

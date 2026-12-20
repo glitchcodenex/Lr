@@ -5,6 +5,7 @@
  */
 import express from "express";
 import cors from "cors";
+import { fileURLToPath } from "node:url";
 
 const app = express();
 app.use(express.json({ limit: "64kb" }));
@@ -22,22 +23,33 @@ const NVIDIA_API_KEY = process.env.NVIDIA_API_KEY;
 const NVIDIA_MODEL = process.env.NVIDIA_MODEL;
 
 app.post("/api/generate", async (req, res) => {
+  const { subject, topic, notes = "", targetIndex = null, questions = [] } = req.body || {};
+
+  if (typeof subject !== "string" || !subject.trim() || typeof topic !== "string" || !topic.trim()) {
+    return res.status(400).json({ error: "subject and topic are required." });
+  }
+  if (typeof notes !== "string") {
+    return res.status(400).json({ error: "notes must be a string." });
+  }
+  if (!Array.isArray(questions) || questions.length !== 4 ||
+      questions.some((question) => typeof question !== "string" || !question.trim())) {
+    return res.status(400).json({ error: "questions must contain exactly 4 strings." });
+  }
+  if (targetIndex !== null &&
+      (typeof targetIndex !== "number" || !Number.isInteger(targetIndex) ||
+       targetIndex < 0 || targetIndex >= questions.length)) {
+    return res.status(400).json({ error: "targetIndex must be null or an integer from 0 to 3." });
+  }
   if (!NVIDIA_API_KEY || !NVIDIA_MODEL) {
     return res.status(503).json({
       error: "Server is missing NVIDIA_API_KEY or NVIDIA_MODEL environment variables."
     });
   }
 
-  const { subject, topic, notes = "", targetIndex = null, questions = [] } = req.body || {};
-
-  if (!subject || !topic) {
-    return res.status(400).json({ error: "subject and topic are required." });
-  }
-
   const prompt = `You are helping a college student draft concise, natural first-person Learning Reflection answers.
-Subject: ${subject}
-Topic: ${topic}
-Additional notes: ${notes || "None"}
+Subject: ${subject.trim()}
+Topic: ${topic.trim()}
+Additional notes: ${notes.trim() || "None"}
 
 Rules:
 - Use natural first-person student language.
@@ -68,18 +80,47 @@ Rules:
 
     if (!apiRes.ok) {
       const detail = await apiRes.text();
-      return res.status(apiRes.status).send(detail);
+      return res.status(apiRes.status).json({
+        error: "NVIDIA API request failed.",
+        detail: detail.slice(0, 500)
+      });
     }
 
     const data = await apiRes.json();
     const content = data?.choices?.[0]?.message?.content || "";
-    const parsed = JSON.parse(content);
+    let parsed;
+    try {
+      const cleaned = content
+        .trim()
+        .replace(/^```(?:json)?\s*/i, "")
+        .replace(/\s*```$/, "");
+      parsed = JSON.parse(cleaned);
+    } catch (_) {
+      throw new Error("The NVIDIA API returned invalid JSON.");
+    }
+
+    if (typeof targetIndex === "number") {
+      if (!parsed || typeof parsed.answer !== "string" || !parsed.answer.trim()) {
+        return res.status(502).json({ error: "NVIDIA API returned an invalid single-answer response." });
+      }
+      return res.json({ answer: parsed.answer.trim() });
+    }
+    if (!parsed || !Array.isArray(parsed.answers) || parsed.answers.length !== 4 ||
+        parsed.answers.some((answer) => typeof answer !== "string" || !answer.trim())) {
+      return res.status(502).json({ error: "NVIDIA API returned an invalid answers array." });
+    }
+    parsed.answers = parsed.answers.map((answer) => answer.trim());
     return res.json(parsed);
   } catch (err) {
     return res.status(500).json({ error: err.message || "Proxy error." });
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`LR//GENERATOR backend listening on port ${PORT}`);
-});
+export { app };
+
+const isMainModule = process.argv[1] === fileURLToPath(import.meta.url);
+if (isMainModule) {
+  app.listen(PORT, () => {
+    console.log(`LR//GENERATOR backend listening on port ${PORT}`);
+  });
+}
