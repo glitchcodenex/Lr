@@ -147,6 +147,46 @@ body {
   color: var(--text-primary);
 }
 
+.nvidia-setup {
+  padding: 18px 22px;
+}
+
+.nvidia-setup .panel-header {
+  margin-bottom: 8px;
+}
+
+.setup-note {
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  margin-bottom: 14px;
+}
+
+#nvidiaCode {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+}
+
+.connection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.connection-status {
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+
+.connection-status.connected {
+  color: var(--success);
+}
+
+.connection-status.failed {
+  color: var(--danger);
+}
+
 .dashboard-grid {
   display: grid;
   grid-template-columns: minmax(340px, 430px) 1fr;

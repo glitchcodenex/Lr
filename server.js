@@ -20,8 +20,9 @@ app.use(
 );
 
 const PORT = process.env.PORT || 3000;
+const DEFAULT_NVIDIA_API_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
 const NVIDIA_API_URL =
-  process.env.NVIDIA_API_URL || "https://integrate.api.nvidia.com/v1/chat/completions";
+  process.env.NVIDIA_API_URL || DEFAULT_NVIDIA_API_URL;
 const NVIDIA_API_KEY = process.env.NVIDIA_API_KEY;
 const NVIDIA_MODEL = process.env.NVIDIA_MODEL;
 const rateLimitWindowMs = 60 * 1000;
@@ -61,6 +62,122 @@ app.get("/healthz", (_req, res) => {
   });
 });
 
+function resolveNvidiaConfig(candidate) {
+  if (candidate === undefined) {
+    if (!NVIDIA_API_KEY || !NVIDIA_MODEL) {
+      const error = new Error("Server is missing NVIDIA_API_KEY or NVIDIA_MODEL environment variables.");
+      error.status = 503;
+      throw error;
+    }
+    return { apiKey: NVIDIA_API_KEY, model: NVIDIA_MODEL, apiUrl: NVIDIA_API_URL };
+  }
+
+  if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+    const error = new Error("A valid NVIDIA configuration is required.");
+    error.status = 400;
+    throw error;
+  }
+
+  const { apiKey, model, apiUrl = DEFAULT_NVIDIA_API_URL } = candidate;
+  if (typeof apiKey !== "string" || !apiKey.trim() || apiKey.length > 512 ||
+      typeof model !== "string" || !model.trim() || model.length > 200 ||
+      typeof apiUrl !== "string") {
+    const error = new Error("The pasted code must contain an NVIDIA API key and model ID.");
+    error.status = 400;
+    throw error;
+  }
+
+  let endpoint;
+  try {
+    endpoint = new URL(apiUrl);
+  } catch {
+    endpoint = null;
+  }
+  if (!endpoint || endpoint.protocol !== "https:" ||
+      endpoint.hostname !== "integrate.api.nvidia.com" ||
+      endpoint.pathname !== "/v1/chat/completions" ||
+      endpoint.search || endpoint.hash || endpoint.username || endpoint.password) {
+    const error = new Error("Only NVIDIA's official chat-completions endpoint is supported.");
+    error.status = 400;
+    throw error;
+  }
+
+  return { apiKey: apiKey.trim(), model: model.trim(), apiUrl: endpoint.toString() };
+}
+
+async function requestNvidia(config, messages, maxTokens) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
+
+  try {
+    const response = await fetch(config.apiUrl, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.apiKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: config.model,
+        messages,
+        temperature: 0.4,
+        max_tokens: maxTokens
+      }),
+      signal: controller.signal
+    });
+    const responseText = await response.text();
+
+    if (!response.ok) {
+      const error = new Error(`NVIDIA API returned HTTP ${response.status}.`);
+      error.upstreamStatus = response.status;
+      error.detail = responseText.replaceAll(config.apiKey, "[REDACTED]").slice(0, 500);
+      throw error;
+    }
+
+    try {
+      return JSON.parse(responseText);
+    } catch {
+      throw new Error("The NVIDIA API returned an invalid response.");
+    }
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function sendNvidiaError(res, error) {
+  if (error?.name === "AbortError") {
+    return res.status(504).json({ error: "NVIDIA API request timed out." });
+  }
+  if (error?.upstreamStatus) {
+    return res.status(502).json({
+      error: `NVIDIA API returned HTTP ${error.upstreamStatus}. Check NVIDIA_API_URL and NVIDIA_MODEL.`,
+      upstreamStatus: error.upstreamStatus,
+      detail: error.detail || ""
+    });
+  }
+  return res.status(error.status || 500).json({ error: error.message || "Proxy error." });
+}
+
+app.post("/api/test-connection", async (req, res) => {
+  let config;
+  try {
+    config = resolveNvidiaConfig(req.body?.nvidiaConfig);
+  } catch (error) {
+    return res.status(error.status || 400).json({ error: error.message });
+  }
+
+  try {
+    const data = await requestNvidia(config, [
+      { role: "user", content: "Reply with exactly: connection successful" }
+    ], 32);
+    if (!data?.choices?.[0]?.message?.content) {
+      return res.status(502).json({ error: "NVIDIA accepted the request but returned no completion." });
+    }
+    return res.json({ ok: true, model: config.model });
+  } catch (error) {
+    return sendNvidiaError(res, error);
+  }
+});
+
 app.post("/api/generate", async (req, res) => {
   const { subject, topic, notes = "", targetIndex = null, questions = [] } = req.body || {};
 
@@ -79,10 +196,11 @@ app.post("/api/generate", async (req, res) => {
        targetIndex < 0 || targetIndex >= questions.length)) {
     return res.status(400).json({ error: "targetIndex must be null or an integer from 0 to 3." });
   }
-  if (!NVIDIA_API_KEY || !NVIDIA_MODEL) {
-    return res.status(503).json({
-      error: "Server is missing NVIDIA_API_KEY or NVIDIA_MODEL environment variables."
-    });
+  let nvidiaConfig;
+  try {
+    nvidiaConfig = resolveNvidiaConfig(req.body?.nvidiaConfig);
+  } catch (error) {
+    return res.status(error.status || 400).json({ error: error.message });
   }
 
   const prompt = `You are helping a college student draft concise, natural first-person Learning Reflection answers.
@@ -103,66 +221,33 @@ Rules:
       : `${prompt}\nAnswer all 4 questions:\n${questions.map((q, i) => `${i + 1}. ${q}`).join("\n")}\nReturn JSON: {"answers": ["...", "...", "...", "..."]}`;
 
   try {
-    const upstreamController = new AbortController();
-    const upstreamTimeout = setTimeout(() => upstreamController.abort(), 30000);
+    const data = await requestNvidia(nvidiaConfig, [{ role: "user", content: userTask }], 700);
+    const content = data?.choices?.[0]?.message?.content || "";
+    let parsed;
     try {
-      const apiRes = await fetch(NVIDIA_API_URL, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${NVIDIA_API_KEY}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          model: NVIDIA_MODEL,
-          messages: [{ role: "user", content: userTask }],
-          temperature: 0.4,
-          max_tokens: 700
-        }),
-        signal: upstreamController.signal
-      });
-
-      if (!apiRes.ok) {
-        const detail = await apiRes.text();
-        return res.status(502).json({
-          error: `NVIDIA API returned HTTP ${apiRes.status}. Check NVIDIA_API_URL and NVIDIA_MODEL.`,
-          upstreamStatus: apiRes.status,
-          detail: detail.slice(0, 500)
-        });
-      }
-
-      const data = await apiRes.json();
-      const content = data?.choices?.[0]?.message?.content || "";
-      let parsed;
-      try {
-        const cleaned = content
-          .trim()
-          .replace(/^```(?:json)?\s*/i, "")
-          .replace(/\s*```$/, "");
-        parsed = JSON.parse(cleaned);
-      } catch (_) {
-        throw new Error("The NVIDIA API returned invalid JSON.");
-      }
-
-      if (typeof targetIndex === "number") {
-        if (!parsed || typeof parsed.answer !== "string" || !parsed.answer.trim()) {
-          return res.status(502).json({ error: "NVIDIA API returned an invalid single-answer response." });
-        }
-        return res.json({ answer: parsed.answer.trim() });
-      }
-      if (!parsed || !Array.isArray(parsed.answers) || parsed.answers.length !== 4 ||
-          parsed.answers.some((answer) => typeof answer !== "string" || !answer.trim())) {
-        return res.status(502).json({ error: "NVIDIA API returned an invalid answers array." });
-      }
-      parsed.answers = parsed.answers.map((answer) => answer.trim());
-      return res.json(parsed);
-    } finally {
-      clearTimeout(upstreamTimeout);
+      const cleaned = content
+        .trim()
+        .replace(/^```(?:json)?\s*/i, "")
+        .replace(/\s*```$/, "");
+      parsed = JSON.parse(cleaned);
+    } catch (_) {
+      throw new Error("The NVIDIA API returned invalid JSON.");
     }
+
+    if (typeof targetIndex === "number") {
+      if (!parsed || typeof parsed.answer !== "string" || !parsed.answer.trim()) {
+        return res.status(502).json({ error: "NVIDIA API returned an invalid single-answer response." });
+      }
+      return res.json({ answer: parsed.answer.trim() });
+    }
+    if (!parsed || !Array.isArray(parsed.answers) || parsed.answers.length !== 4 ||
+        parsed.answers.some((answer) => typeof answer !== "string" || !answer.trim())) {
+      return res.status(502).json({ error: "NVIDIA API returned an invalid answers array." });
+    }
+    parsed.answers = parsed.answers.map((answer) => answer.trim());
+    return res.json(parsed);
   } catch (err) {
-    if (err?.name === "AbortError") {
-      return res.status(504).json({ error: "NVIDIA API request timed out." });
-    }
-    return res.status(500).json({ error: err.message || "Proxy error." });
+    return sendNvidiaError(res, err);
   }
 });
 

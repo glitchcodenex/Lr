@@ -23,6 +23,8 @@ window.LR_AI = (function () {
         : "",
     REQUEST_TIMEOUT_MS: 25000
   };
+  const NVIDIA_API_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
+  let sessionNvidiaConfig = null;
 
   const QUESTIONS = [
     "What are the key things you learned today?",
@@ -33,6 +35,81 @@ window.LR_AI = (function () {
 
   function isLiveMode() {
     return Boolean(CONFIG.BACKEND_ENDPOINT && CONFIG.BACKEND_ENDPOINT.trim().length > 0);
+  }
+
+  function parseNvidiaSnippet(snippet) {
+    const model = snippet.match(/(?:["']model["']|model)\s*[:=]\s*["']([^"']+)["']/i)?.[1];
+    const apiKey = snippet.match(/\bnvapi-[A-Za-z0-9_-]{20,}\b/i)?.[0];
+
+    if (!model || !apiKey) {
+      throw new Error("Paste NVIDIA's generated code with the model ID and actual nvapi key included.");
+    }
+
+    const apiUrl = snippet.match(
+      /https:\/\/integrate\.api\.nvidia\.com\/v1\/chat\/completions/i
+    )?.[0] || NVIDIA_API_URL;
+    return { apiKey, model: model.trim(), apiUrl };
+  }
+
+  function readErrorMessage(bodyText) {
+    try {
+      const body = JSON.parse(bodyText);
+      return [body.error, body.detail]
+        .filter((message) => typeof message === "string" && message.trim())
+        .join(" ");
+    } catch (_) {
+      return bodyText;
+    }
+  }
+
+  async function connectNvidia(snippet) {
+    if (!isLiveMode()) {
+      throw new Error("NVIDIA setup requires the Render web service, not the GitHub Pages demo.");
+    }
+    sessionNvidiaConfig = null;
+    if (typeof snippet !== "string" || !snippet.trim()) {
+      throw new Error("Paste your NVIDIA Build code first.");
+    }
+
+    const candidate = parseNvidiaSnippet(snippet);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), CONFIG.REQUEST_TIMEOUT_MS);
+
+    try {
+      const response = await fetch(CONFIG.BACKEND_ENDPOINT.replace(
+        /\/api\/generate$/,
+        "/api/test-connection"
+      ), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nvidiaConfig: candidate }),
+        signal: controller.signal
+      });
+
+      if (!response.ok) {
+        const bodyText = await response.text().catch(() => "");
+        const message = readErrorMessage(bodyText);
+        throw new Error(`Connection test failed (HTTP ${response.status})${message ? `: ${message}` : ""}`);
+      }
+
+      const result = await response.json();
+      if (result?.ok !== true || typeof result.model !== "string") {
+        throw new Error("NVIDIA connection test returned an invalid response.");
+      }
+      sessionNvidiaConfig = candidate;
+      return { model: result.model };
+    } catch (error) {
+      if (error?.name === "AbortError") {
+        throw new Error("The NVIDIA connection test timed out. Please try again.");
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
+  function forgetNvidiaConfig() {
+    sessionNvidiaConfig = null;
   }
 
   function generateDemoAnswers(subject, topic, notes, targetIndex = null) {
@@ -91,7 +168,8 @@ window.LR_AI = (function () {
           topic,
           notes,
           targetIndex,
-          questions: QUESTIONS
+          questions: QUESTIONS,
+          ...(sessionNvidiaConfig ? { nvidiaConfig: sessionNvidiaConfig } : {})
         }),
         signal: controller.signal
       });
@@ -166,6 +244,8 @@ window.LR_AI = (function () {
   return {
     QUESTIONS,
     isLiveMode,
+    connectNvidia,
+    forgetNvidiaConfig,
     generateAll,
     regenerateOne
   };

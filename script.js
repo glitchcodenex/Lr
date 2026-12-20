@@ -30,6 +30,10 @@
   const autoSaveToggle = document.getElementById("autoSaveToggle");
   const clearDraftBtn = document.getElementById("clearDraftBtn");
   const toast = document.getElementById("toast");
+  const nvidiaCode = document.getElementById("nvidiaCode");
+  const testNvidiaBtn = document.getElementById("testNvidiaBtn");
+  const forgetNvidiaBtn = document.getElementById("forgetNvidiaBtn");
+  const nvidiaConnectionStatus = document.getElementById("nvidiaConnectionStatus");
 
   const answerTextareas = [0, 1, 2, 3].map((i) => document.getElementById(`answer-${i}`));
   const charCounts = [0, 1, 2, 3].map((i) => document.getElementById(`count-${i}`));
@@ -276,6 +280,39 @@
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     handleGenerateAll();
+  });
+
+  testNvidiaBtn.addEventListener("click", async () => {
+    testNvidiaBtn.disabled = true;
+    testNvidiaBtn.textContent = "Testing...";
+    forgetNvidiaBtn.classList.add("hidden");
+    nvidiaConnectionStatus.textContent = "Checking the pasted model with NVIDIA...";
+    nvidiaConnectionStatus.classList.remove("connected", "failed");
+
+    try {
+      const { model } = await window.LR_AI.connectNvidia(nvidiaCode.value);
+      nvidiaCode.value = "";
+      nvidiaConnectionStatus.textContent =
+        `Connected to ${model}. This key is active in this tab only and is not saved.`;
+      nvidiaConnectionStatus.classList.add("connected");
+      forgetNvidiaBtn.classList.remove("hidden");
+      showToast("NVIDIA model connected.");
+    } catch (error) {
+      nvidiaConnectionStatus.textContent = error.message || "Could not connect to NVIDIA.";
+      nvidiaConnectionStatus.classList.add("failed");
+    } finally {
+      testNvidiaBtn.disabled = false;
+      testNvidiaBtn.textContent = "Test & Connect";
+    }
+  });
+
+  forgetNvidiaBtn.addEventListener("click", () => {
+    window.LR_AI.forgetNvidiaConfig();
+    nvidiaCode.value = "";
+    forgetNvidiaBtn.classList.add("hidden");
+    nvidiaConnectionStatus.textContent = "Pasted key forgotten. Using the server configuration.";
+    nvidiaConnectionStatus.classList.remove("connected", "failed");
+    showToast("Pasted NVIDIA key forgotten.");
   });
 
   retryBtn.addEventListener("click", handleGenerateAll);

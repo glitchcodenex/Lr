@@ -19,3 +19,9 @@ If generation reports an NVIDIA `HTTP 404`, verify that `NVIDIA_MODEL` is the ex
 model ID enabled for your NVIDIA Build account. If you have not configured a custom
 endpoint, remove `NVIDIA_API_URL` from Render to use the default chat-completions URL.
 When a provider request fails, the app displays the provider's response detail.
+
+On the Render website, use **Connect NVIDIA Build** to paste generated code containing
+the actual `nvapi-...` key and model ID, then select **Test & Connect**. The key stays
+in that browser tab's memory, is sent only to this backend over HTTPS, and is not saved;
+reloading the page forgets it. A snippet containing only `$NVIDIA_API_KEY` cannot be
+used until replaced with your actual key.

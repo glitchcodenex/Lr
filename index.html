@@ -30,10 +30,37 @@
 
     <!-- Mode Notice Banner -->
     <div id="demoBanner" class="notice-banner" role="status">
-      <strong>Demo Mode Active:</strong> No live NVIDIA API backend is connected yet.
-      Responses generated here are <em>template-based sample reflections</em>, not real AI output.
-      Configure a secure proxy URL in <code>ai.js</code> when ready.
+      <strong>Demo Mode Active:</strong> GitHub Pages uses template-based sample reflections.
+      Open the Render web service to connect and test your NVIDIA Build model.
     </div>
+
+    <section class="panel nvidia-setup" aria-labelledby="nvidia-setup-heading">
+      <div class="panel-header">
+        <h2 id="nvidia-setup-heading">Connect NVIDIA Build</h2>
+        <span class="version-tag">Session only</span>
+      </div>
+      <p class="setup-note">
+        Paste the generated NVIDIA code including its actual API key. We test the model, then use it
+        for generation in this tab. The key is not saved and is cleared when you reload or forget it.
+      </p>
+      <div class="form-group">
+        <label for="nvidiaCode">NVIDIA model code</label>
+        <textarea
+          id="nvidiaCode"
+          rows="5"
+          spellcheck="false"
+          autocomplete="off"
+          placeholder='Paste code containing "model": "..." and your nvapi-... key'
+        ></textarea>
+      </div>
+      <div class="connection-actions">
+        <button type="button" id="testNvidiaBtn" class="btn btn-primary">Test &amp; Connect</button>
+        <button type="button" id="forgetNvidiaBtn" class="btn btn-secondary hidden">Forget pasted key</button>
+      </div>
+      <p id="nvidiaConnectionStatus" class="connection-status" role="status" aria-live="polite">
+        No pasted key connected. The server configuration is used if available.
+      </p>
+    </section>
 
     <main class="dashboard-grid">
       <!-- Left Column: Input & Controls -->
