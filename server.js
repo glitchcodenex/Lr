@@ -5,10 +5,13 @@
  */
 import express from "express";
 import cors from "cors";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const app = express();
 app.use(express.json({ limit: "64kb" }));
+app.set("trust proxy", 1);
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 app.use(
   cors({
@@ -21,6 +24,42 @@ const NVIDIA_API_URL =
   process.env.NVIDIA_API_URL || "https://integrate.api.nvidia.com/v1/chat/completions";
 const NVIDIA_API_KEY = process.env.NVIDIA_API_KEY;
 const NVIDIA_MODEL = process.env.NVIDIA_MODEL;
+const rateLimitWindowMs = 60 * 1000;
+const rateLimitMaxRequests = 30;
+const rateLimitByIp = new Map();
+
+app.use("/api/", (req, res, next) => {
+  const now = Date.now();
+  const ip = req.ip || "unknown";
+
+  for (const [knownIp, value] of rateLimitByIp) {
+    if (now - value.startedAt >= rateLimitWindowMs) {
+      rateLimitByIp.delete(knownIp);
+    }
+  }
+
+  const entry = rateLimitByIp.get(ip);
+
+  if (!entry || now - entry.startedAt >= rateLimitWindowMs) {
+    rateLimitByIp.set(ip, { startedAt: now, count: 1 });
+    return next();
+  }
+
+  if (entry.count >= rateLimitMaxRequests) {
+    res.set("Retry-After", Math.ceil((rateLimitWindowMs - (now - entry.startedAt)) / 1000));
+    return res.status(429).json({ error: "Too many requests. Please try again shortly." });
+  }
+
+  entry.count += 1;
+  next();
+});
+
+app.get("/healthz", (_req, res) => {
+  res.json({
+    status: "ok",
+    aiConfigured: Boolean(NVIDIA_API_KEY && NVIDIA_MODEL)
+  });
+});
 
 app.post("/api/generate", async (req, res) => {
   const { subject, topic, notes = "", targetIndex = null, questions = [] } = req.body || {};
@@ -64,57 +103,75 @@ Rules:
       : `${prompt}\nAnswer all 4 questions:\n${questions.map((q, i) => `${i + 1}. ${q}`).join("\n")}\nReturn JSON: {"answers": ["...", "...", "...", "..."]}`;
 
   try {
-    const apiRes = await fetch(NVIDIA_API_URL, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${NVIDIA_API_KEY}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        model: NVIDIA_MODEL,
-        messages: [{ role: "user", content: userTask }],
-        temperature: 0.4,
-        max_tokens: 700
-      })
-    });
-
-    if (!apiRes.ok) {
-      const detail = await apiRes.text();
-      return res.status(apiRes.status).json({
-        error: "NVIDIA API request failed.",
-        detail: detail.slice(0, 500)
-      });
-    }
-
-    const data = await apiRes.json();
-    const content = data?.choices?.[0]?.message?.content || "";
-    let parsed;
+    const upstreamController = new AbortController();
+    const upstreamTimeout = setTimeout(() => upstreamController.abort(), 30000);
     try {
-      const cleaned = content
-        .trim()
-        .replace(/^```(?:json)?\s*/i, "")
-        .replace(/\s*```$/, "");
-      parsed = JSON.parse(cleaned);
-    } catch (_) {
-      throw new Error("The NVIDIA API returned invalid JSON.");
-    }
+      const apiRes = await fetch(NVIDIA_API_URL, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${NVIDIA_API_KEY}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          model: NVIDIA_MODEL,
+          messages: [{ role: "user", content: userTask }],
+          temperature: 0.4,
+          max_tokens: 700
+        }),
+        signal: upstreamController.signal
+      });
 
-    if (typeof targetIndex === "number") {
-      if (!parsed || typeof parsed.answer !== "string" || !parsed.answer.trim()) {
-        return res.status(502).json({ error: "NVIDIA API returned an invalid single-answer response." });
+      if (!apiRes.ok) {
+        const detail = await apiRes.text();
+        return res.status(apiRes.status).json({
+          error: "NVIDIA API request failed.",
+          detail: detail.slice(0, 500)
+        });
       }
-      return res.json({ answer: parsed.answer.trim() });
+
+      const data = await apiRes.json();
+      const content = data?.choices?.[0]?.message?.content || "";
+      let parsed;
+      try {
+        const cleaned = content
+          .trim()
+          .replace(/^```(?:json)?\s*/i, "")
+          .replace(/\s*```$/, "");
+        parsed = JSON.parse(cleaned);
+      } catch (_) {
+        throw new Error("The NVIDIA API returned invalid JSON.");
+      }
+
+      if (typeof targetIndex === "number") {
+        if (!parsed || typeof parsed.answer !== "string" || !parsed.answer.trim()) {
+          return res.status(502).json({ error: "NVIDIA API returned an invalid single-answer response." });
+        }
+        return res.json({ answer: parsed.answer.trim() });
+      }
+      if (!parsed || !Array.isArray(parsed.answers) || parsed.answers.length !== 4 ||
+          parsed.answers.some((answer) => typeof answer !== "string" || !answer.trim())) {
+        return res.status(502).json({ error: "NVIDIA API returned an invalid answers array." });
+      }
+      parsed.answers = parsed.answers.map((answer) => answer.trim());
+      return res.json(parsed);
+    } finally {
+      clearTimeout(upstreamTimeout);
     }
-    if (!parsed || !Array.isArray(parsed.answers) || parsed.answers.length !== 4 ||
-        parsed.answers.some((answer) => typeof answer !== "string" || !answer.trim())) {
-      return res.status(502).json({ error: "NVIDIA API returned an invalid answers array." });
-    }
-    parsed.answers = parsed.answers.map((answer) => answer.trim());
-    return res.json(parsed);
   } catch (err) {
+    if (err?.name === "AbortError") {
+      return res.status(504).json({ error: "NVIDIA API request timed out." });
+    }
     return res.status(500).json({ error: err.message || "Proxy error." });
   }
 });
+
+app.get("/", (_req, res) => res.sendFile(`${__dirname}/index.html`));
+app.get("/index.html", (_req, res) => res.sendFile(`${__dirname}/index.html`));
+app.get("/ai.js", (_req, res) => res.sendFile(`${__dirname}/ai.js`));
+app.get("/script.js", (_req, res) => res.sendFile(`${__dirname}/script.js`));
+app.get("/style.css", (_req, res) => res.sendFile(`${__dirname}/style.css`));
+app.get("/favicon.svg", (_req, res) => res.sendFile(`${__dirname}/favicon.svg`));
+app.use((_req, res) => res.sendStatus(404));
 
 export { app };
 

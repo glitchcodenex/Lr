@@ -14,7 +14,13 @@ window.LR_AI = (function () {
 
   const CONFIG = {
     // Example when deployed: "https://your-proxy-service.example.com/api/generate"
-    BACKEND_ENDPOINT: "",
+    BACKEND_ENDPOINT:
+      typeof window !== "undefined" &&
+      (window.location.hostname === "localhost" ||
+       window.location.hostname === "127.0.0.1" ||
+       window.location.hostname.endsWith(".onrender.com"))
+        ? "/api/generate"
+        : "",
     REQUEST_TIMEOUT_MS: 25000
   };
 
