@@ -123,8 +123,9 @@ Rules:
 
       if (!apiRes.ok) {
         const detail = await apiRes.text();
-        return res.status(apiRes.status).json({
-          error: "NVIDIA API request failed.",
+        return res.status(502).json({
+          error: `NVIDIA API returned HTTP ${apiRes.status}. Check NVIDIA_API_URL and NVIDIA_MODEL.`,
+          upstreamStatus: apiRes.status,
           detail: detail.slice(0, 500)
         });
       }

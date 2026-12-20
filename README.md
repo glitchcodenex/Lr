@@ -14,3 +14,8 @@ This optional proxy keeps your NVIDIA API key off GitHub Pages.
 When deployed on Render, the frontend detects the `.onrender.com` hostname and uses
 `/api/generate` automatically. GitHub Pages deployments remain in Demo Mode unless
 `CONFIG.BACKEND_ENDPOINT` is set explicitly to a separate proxy URL.
+
+If generation reports an NVIDIA `HTTP 404`, verify that `NVIDIA_MODEL` is the exact
+model ID enabled for your NVIDIA Build account. If you have not configured a custom
+endpoint, remove `NVIDIA_API_URL` from Render to use the default chat-completions URL.
+When a provider request fails, the app displays the provider's response detail.

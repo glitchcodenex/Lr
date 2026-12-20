@@ -101,7 +101,9 @@ window.LR_AI = (function () {
         let errMessage = "";
         try {
           const errJson = JSON.parse(errText);
-          errMessage = errJson.error || errJson.detail || "";
+          errMessage = [errJson.error, errJson.detail]
+            .filter((message) => typeof message === "string" && message.trim())
+            .join(" ");
         } catch (_) {
           errMessage = errText;
         }
