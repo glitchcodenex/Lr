@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#121212" />
+  <title>LR//GENERATOR — Learn. Reflect. Grow.</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap"
+    rel="stylesheet"
+  />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">LR//</div>
+        <div>
+          <h1 class="brand-title">LR//GENERATOR</h1>
+          <p class="brand-tagline">Learn. Reflect. Grow.</p>
+        </div>
+      </div>
+
+      <div class="header-status">
+        <span id="modeBadge" class="status-badge demo-badge" title="Current AI Generation Mode">
+          ● DEMO MODE
+        </span>
+        <span id="generationStatus" class="status-text" aria-live="polite">Ready</span>
+      </div>
+    </header>
+
+    <!-- Mode Notice Banner -->
+    <div id="demoBanner" class="notice-banner" role="status">
+      <strong>Demo Mode Active:</strong> No live NVIDIA API backend is connected yet.
+      Responses generated here are <em>template-based sample reflections</em>, not real AI output.
+      Configure a secure proxy URL in <code>ai.js</code> when ready.
+    </div>
+
+    <main class="dashboard-grid">
+      <!-- Left Column: Input & Controls -->
+      <section class="panel input-panel" aria-labelledby="input-heading">
+        <div class="panel-header">
+          <h2 id="input-heading">Class Details</h2>
+          <span class="version-tag">v1.0</span>
+        </div>
+
+        <form id="reflectionForm" novalidate>
+          <!-- Subject Selection -->
+          <div class="form-group">
+            <label for="subjectSelect">Subject <span class="required">*</span></label>
+            <select id="subjectSelect" name="subject" required>
+              <option value="Probability & Statistics">1. Probability &amp; Statistics</option>
+              <option value="Optics and Optical Fibres">2. Optics and Optical Fibres</option>
+              <option value="Electronic Devices & Systems">3. Electronic Devices &amp; Systems</option>
+              <option value="Environment Science">4. Environment Science</option>
+              <option value="Gender, Human Rights & Ethics">5. Gender, Human Rights &amp; Ethics</option>
+              <option value="Job Readiness">6. Job Readiness</option>
+              <option value="Other">7. Other / Custom Subject</option>
+            </select>
+          </div>
+
+          <!-- Custom Subject Input (Hidden unless 'Other' is selected) -->
+          <div class="form-group hidden" id="customSubjectGroup">
+            <label for="customSubjectInput">Custom Subject Name <span class="required">*</span></label>
+            <input
+              type="text"
+              id="customSubjectInput"
+              placeholder="e.g., Data Structures & Algorithms"
+              maxlength="120"
+            />
+          </div>
+
+          <!-- Topic Input -->
+          <div class="form-group">
+            <label for="topicInput">Today's Class Topic <span class="required">*</span></label>
+            <input
+              type="text"
+              id="topicInput"
+              placeholder="e.g., Photodiode, Bayes' Theorem, Total Internal Reflection"
+              maxlength="200"
+              required
+            />
+          </div>
+
+          <!-- Additional Notes -->
+          <div class="form-group">
+            <label for="notesInput">
+              Additional Class Notes <span class="optional">(optional)</span>
+            </label>
+            <textarea
+              id="notesInput"
+              rows="4"
+              placeholder="Paste brief key points, formulas, or concepts emphasized in class..."
+              maxlength="1500"
+            ></textarea>
+          </div>
+
+          <!-- Error Box -->
+          <div id="errorBox" class="error-box hidden" role="alert">
+            <span id="errorMessage"></span>
+            <button type="button" id="retryBtn" class="btn-inline-retry">Retry</button>
+          </div>
+
+          <!-- Primary Action Buttons -->
+          <div class="action-stack">
+            <button type="submit" id="generateBtn" class="btn btn-primary btn-lg">
+              <span class="btn-label">Generate Reflections</span>
+              <span class="spinner hidden" aria-hidden="true"></span>
+            </button>
+
+            <div class="secondary-actions">
+              <button type="button" id="copyAllBtn" class="btn btn-secondary">
+                Copy All Answers
+              </button>
+              <button type="button" id="clearAllBtn" class="btn btn-danger-outline">
+                Clear All
+              </button>
+            </div>
+          </div>
+        </form>
+
+        <!-- Self-Assessment Section -->
+        <section class="self-assessment" aria-labelledby="assessment-heading">
+          <h3 id="assessment-heading">Self-Assessment</h3>
+          <p class="assessment-note">
+            "The self-assessment is not marked. It only helps your faculty know who needs support."
+          </p>
+
+          <div class="radio-group" role="radiogroup" aria-label="Self-Assessment">
+            <label class="radio-card">
+              <input
+                type="radio"
+                name="selfAssessment"
+                value="Very Good – I can explain and apply it"
+              />
+              <span><strong>Very Good</strong> – I can explain and apply it</span>
+            </label>
+
+            <label class="radio-card">
+              <input
+                type="radio"
+                name="selfAssessment"
+                value="Good – I understand most concepts"
+              />
+              <span><strong>Good</strong> – I understand most concepts</span>
+            </label>
+
+            <label class="radio-card">
+              <input
+                type="radio"
+                name="selfAssessment"
+                value="Average – I need some revision"
+              />
+              <span><strong>Average</strong> – I need some revision</span>
+            </label>
+
+            <label class="radio-card">
+              <input
+                type="radio"
+                name="selfAssessment"
+                value="Needs Support – I need faculty guidance"
+              />
+              <span><strong>Needs Support</strong> – I need faculty guidance</span>
+            </label>
+          </div>
+        </section>
+
+        <!-- Draft Controls -->
+        <div class="draft-controls">
+          <label class="toggle-label">
+            <input type="checkbox" id="autoSaveToggle" checked />
+            <span>Save draft locally on this device</span>
+          </label>
+          <button type="button" id="clearDraftBtn" class="btn-text">
+            Delete Saved Draft
+          </button>
+        </div>
+      </section>
+
+      <!-- Right Column: Four Independent Answer Cards -->
+      <section class="answers-column" aria-label="Learning Reflection Answers">
+        <!-- Answer Card 1 -->
+        <article class="answer-card" data-index="0">
+          <div class="card-header">
+            <div>
+              <span class="q-number">01</span>
+              <h3>What are the key things you learned today?</h3>
+            </div>
+            <span class="char-count" id="count-0">0 chars</span>
+          </div>
+          <textarea
+            id="answer-0"
+            class="answer-textarea"
+            rows="4"
+            placeholder="Your answer for Question 1 will appear here..."
+            aria-label="Answer 1: What are the key things you learned today?"
+          ></textarea>
+          <div class="card-actions">
+            <button type="button" class="btn btn-card btn-regenerate" data-index="0">
+              Regenerate 1
+            </button>
+            <button type="button" class="btn btn-card btn-copy" data-index="0">
+              Copy Answer 1
+            </button>
+          </div>
+        </article>
+
+        <!-- Answer Card 2 -->
+        <article class="answer-card" data-index="1">
+          <div class="card-header">
+            <div>
+              <span class="q-number">02</span>
+              <h3>What was the most important takeaway from today's class?</h3>
+            </div>
+            <span class="char-count" id="count-1">0 chars</span>
+          </div>
+          <textarea
+            id="answer-1"
+            class="answer-textarea"
+            rows="4"
+            placeholder="Your answer for Question 2 will appear here..."
+            aria-label="Answer 2: What was the most important takeaway from today's class?"
+          ></textarea>
+          <div class="card-actions">
+            <button type="button" class="btn btn-card btn-regenerate" data-index="1">
+              Regenerate 2
+            </button>
+            <button type="button" class="btn btn-card btn-copy" data-index="1">
+              Copy Answer 2
+            </button>
+          </div>
+        </article>
+
+        <!-- Answer Card 3 -->
+        <article class="answer-card" data-index="2">
+          <div class="card-header">
+            <div>
+              <span class="q-number">03</span>
+              <h3>Can you relate today's learning to a practical example or real-life situation?</h3>
+            </div>
+            <span class="char-count" id="count-2">0 chars</span>
+          </div>
+          <textarea
+            id="answer-2"
+            class="answer-textarea"
+            rows="4"
+            placeholder="Your answer for Question 3 will appear here..."
+            aria-label="Answer 3: Can you relate today's learning to a practical example or real-life situation?"
+          ></textarea>
+          <div class="card-actions">
+            <button type="button" class="btn btn-card btn-regenerate" data-index="2">
+              Regenerate 3
+            </button>
+            <button type="button" class="btn btn-card btn-copy" data-index="2">
+              Copy Answer 3
+            </button>
+          </div>
+        </article>
+
+        <!-- Answer Card 4 -->
+        <article class="answer-card" data-index="3">
+          <div class="card-header">
+            <div>
+              <span class="q-number">04</span>
+              <h3>Is there any concept you need further clarification on?</h3>
+            </div>
+            <span class="char-count" id="count-3">0 chars</span>
+          </div>
+          <textarea
+            id="answer-3"
+            class="answer-textarea"
+            rows="4"
+            placeholder="Your answer for Question 4 will appear here..."
+            aria-label="Answer 4: Is there any concept you need further clarification on?"
+          ></textarea>
+          <div class="card-actions">
+            <button type="button" class="btn btn-card btn-regenerate" data-index="3">
+              Regenerate 4
+            </button>
+            <button type="button" class="btn btn-card btn-copy" data-index="3">
+              Copy Answer 4
+            </button>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <p>
+        LR//GENERATOR v1.0 &bull; Static Frontend (GitHub Pages Ready) &bull;
+        No automatic portal submission.
+      </p>
+    </footer>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="ai.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>
